@@ -1,0 +1,2416 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mon planning · Organisation hebdomadaire</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: '#ffffff',
+            canvas: '#f8f9fb',
+            ink: '#18181b',
+            muted: '#71717a',
+            border: '#e4e4e7',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8f9fb;
+      color: #18181b;
+      overflow-x: hidden;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
+
+    /* Calendar grid lines */
+    .hour-row-comfortable { height: 56px; }
+    .hour-row-compact { height: 40px; }
+
+    /* Flexible session dashed subtle effect */
+    .block-flexible {
+      border-style: dashed !important;
+      border-width: 1.5px !important;
+    }
+    .block-fixed {
+      border-style: solid !important;
+      border-width: 1px !important;
+      border-left-width: 3.5px !important;
+    }
+
+    /* Smooth transitions */
+    .modal-backdrop {
+      animation: fadeIn 0.15s ease-out;
+    }
+    .modal-panel {
+      animation: slideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden bg-[#f8f9fb] text-zinc-900">
+
+  <!-- Mobile Notice Overlay (dismissible with "Voir quand même") -->
+  <div id="mobileNotice" class="hidden fixed inset-0 z-50 bg-zinc-900/70 backdrop-blur-sm flex items-center justify-center p-5">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-zinc-200 text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto text-2xl">
+        🖥️
+      </div>
+      <h2 class="text-lg font-bold text-zinc-900">Pensé pour un écran d'ordinateur</h2>
+      <p class="text-sm text-zinc-600 leading-relaxed">
+        La vue semaine et le glisser-déposer sont optimisés pour un écran large. Tu peux tout de même consulter et éditer ton planning sur mobile.
+      </p>
+      <button onclick="dismissMobileNotice()" class="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-medium transition">
+        Voir quand même
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- TOP HEADER -->
+  <header class="bg-white border-b border-zinc-200/90 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+    <!-- Left: Brand & Week Navigation -->
+    <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-xl bg-zinc-900 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          P
+        </div>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight text-zinc-900">Mon planning</h1>
+      </div>
+
+      <div class="h-5 w-px bg-zinc-200 hidden sm:block"></div>
+
+      <!-- Week Switcher -->
+      <div class="flex items-center bg-zinc-100/90 p-0.5 rounded-xl border border-zinc-200/70">
+        <button id="prevWeekBtn" title="Semaine précédente" class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-white transition text-base font-medium">
+          ‹
+        </button>
+        <button id="todayBtn" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-zinc-700 hover:text-zinc-900 hover:bg-white transition">
+          Aujourd'hui
+        </button>
+        <button id="nextWeekBtn" title="Semaine suivante" class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-white transition text-base font-medium">
+          ›
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="weekRangeLabel" class="text-sm font-semibold text-zinc-800 capitalize"></span>
+        <span id="weekNumberBadge" class="hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-zinc-100 text-zinc-500"></span>
+      </div>
+    </div>
+
+    <!-- Center/Right: Domains & Action Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+      <!-- Domain Filter Pills -->
+      <div id="domainPillsBar" class="hidden xl:flex items-center gap-1 mr-1"></div>
+
+      <button onclick="openDomainsModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 transition shadow-2xs">
+        <span>🏷️</span>
+        <span>Domaines</span>
+      </button>
+
+      <button onclick="openOrgModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 transition shadow-2xs">
+        <span>📋</span>
+        <span>Organisation</span>
+      </button>
+
+      <button onclick="openSettingsModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 hover:border-zinc-300 transition shadow-2xs">
+        <span>⚙️</span>
+        <span class="hidden sm:inline">Réglages</span>
+      </button>
+
+      <button onclick="openNewBlockModal()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 transition shadow-xs">
+        <span>+</span>
+        <span>Bloc</span>
+      </button>
+
+      <button id="toggleSidebarBtn" onclick="toggleSidebar()" title="Afficher/Masquer le panneau latéral" class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-white border border-zinc-200 text-zinc-600 hover:bg-zinc-50 transition">
+        <svg id="sidebarIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <line x1="15" y1="3" x2="15" y2="21"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- EXAMPLE WELCOME BANNER -->
+  <div id="exampleBanner" class="hidden bg-indigo-50/90 border-b border-indigo-200/80 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950 shrink-0">
+    <div class="flex items-center gap-2">
+      <span class="text-base">✨</span>
+      <span>
+        <strong>Voici une semaine d'exemple.</strong> Clique-glisse dans le calendrier pour créer un bloc, clique sur un bloc pour le modifier. Tes données restent enregistrées dans ton navigateur.
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button onclick="clearExampleData()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 text-indigo-700 font-semibold border border-indigo-200 transition">
+        Vider l'exemple
+      </button>
+      <button onclick="hideExampleBanner()" title="Fermer ce bandeau" class="p-1 text-indigo-500 hover:text-indigo-800 rounded-lg">
+        ✕
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- CALENDAR AREA (LEFT / CENTER) -->
+    <main class="flex-1 flex flex-col overflow-hidden bg-white">
+      <!-- Days Header Row -->
+      <div class="flex border-b border-zinc-200 bg-zinc-50/70 shrink-0">
+        <!-- Time gutter spacer -->
+        <div class="w-14 sm:w-16 shrink-0 border-r border-zinc-200/80 flex items-center justify-center text-[11px] font-medium text-zinc-400">
+          GMT+1
+        </div>
+        <!-- 7 Day Columns Header -->
+        <div id="calendarDaysHeader" class="flex-1 grid grid-cols-7 divide-x divide-zinc-200/80 min-w-[680px]"></div>
+      </div>
+
+      <!-- Scrollable Time Grid -->
+      <div id="calendarScrollContainer" class="flex-1 overflow-y-auto overflow-x-auto relative">
+        <div id="calendarGridWrapper" class="flex relative min-w-[736px]">
+          <!-- Left Time Labels Column -->
+          <div id="timeLabelsCol" class="w-14 sm:w-16 shrink-0 border-r border-zinc-200/80 bg-zinc-50/40 select-none relative"></div>
+
+          <!-- 7 Day Columns Container -->
+          <div id="dayColumnsContainer" class="flex-1 grid grid-cols-7 divide-x divide-zinc-200/70 relative bg-white">
+            <!-- Horizontal hour background lines overlay -->
+            <div id="hourLinesOverlay" class="absolute inset-0 pointer-events-none z-0"></div>
+            <!-- Current time red line -->
+            <div id="currentTimeLine" class="hidden absolute left-0 right-0 z-20 pointer-events-none flex items-center">
+              <div class="w-2.5 h-2.5 rounded-full bg-rose-500 -ml-1.5 shadow-xs"></div>
+              <div class="flex-1 h-[1.5px] bg-rose-500"></div>
+            </div>
+            <!-- 7 Day columns injected via JS -->
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: AUJOURD'HUI & TÂCHES -->
+    <aside id="rightSidebar" class="w-full sm:w-80 lg:w-96 border-l border-zinc-200 bg-[#fbfbfc] flex flex-col shrink-0 overflow-hidden transition-all duration-200 z-10 fixed sm:static inset-y-0 right-0 shadow-xl sm:shadow-none">
+      <!-- Sidebar Header -->
+      <div class="px-4 py-3 bg-white border-b border-zinc-200/90 flex items-center justify-between shrink-0">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 id="sidebarDayTitle" class="text-sm font-bold text-zinc-900">Aujourd'hui</h2>
+            <button id="resetSelectedDateBtn" onclick="selectSidebarToday()" class="hidden text-[11px] font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-md">
+              Revenir à aujourd'hui
+            </button>
+          </div>
+          <p id="sidebarDateSubtitle" class="text-xs text-zinc-500 capitalize mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="openNewTaskModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 transition">
+            <span>+</span>
+            <span>Tâche</span>
+          </button>
+          <button onclick="toggleSidebar()" class="sm:hidden p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <!-- Sidebar Scrollable Content -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-5">
+
+        <!-- Section 1: Mes routines -->
+        <section class="bg-white rounded-2xl border border-zinc-200/80 p-3.5 shadow-2xs">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-sm">🔄</span>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-700">Mes routines</h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="routinesCounter" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600">0/0</span>
+              <button onclick="openNewTaskModal('routine')" title="Ajouter une routine" class="w-5 h-5 rounded-md hover:bg-zinc-100 text-zinc-500 flex items-center justify-center text-sm font-bold">+</button>
+            </div>
+          </div>
+          <div id="routinesList" class="space-y-1.5"></div>
+        </section>
+
+        <!-- Section 2: À faire ce jour -->
+        <section class="bg-white rounded-2xl border border-zinc-200/80 p-3.5 shadow-2xs">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-sm">✅</span>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-700">À faire ce jour</h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="todayTasksCounter" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600">0</span>
+              <button onclick="openNewTaskModal('action')" title="Ajouter une action" class="w-5 h-5 rounded-md hover:bg-zinc-100 text-zinc-500 flex items-center justify-center text-sm font-bold">+</button>
+            </div>
+          </div>
+          <div id="todayTasksList" class="space-y-1.5"></div>
+        </section>
+
+        <!-- Section 3: Travaux en cours (Objectifs) -->
+        <section class="bg-white rounded-2xl border border-zinc-200/80 p-3.5 shadow-2xs">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-sm">🎯</span>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-700">Travaux en cours</h3>
+            </div>
+            <button onclick="openNewTaskModal('objectif')" title="Ajouter un objectif" class="w-5 h-5 rounded-md hover:bg-zinc-100 text-zinc-500 flex items-center justify-center text-sm font-bold">+</button>
+          </div>
+          <div id="objectivesList" class="space-y-2"></div>
+        </section>
+
+        <!-- Section 4: Tâches sans date (masqué automatiquement si vide) -->
+        <section id="undatedSection" class="hidden bg-white rounded-2xl border border-zinc-200/80 p-3.5 shadow-2xs">
+          <div class="flex items-center justify-between mb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-sm">📥</span>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-700">Tâches sans date</h3>
+            </div>
+            <span id="undatedCounter" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">0</span>
+          </div>
+          <div id="undatedTasksList" class="space-y-1.5"></div>
+        </section>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODALS -->
+  <!-- ===================================================================== -->
+
+  <!-- 1. BLOCK MODAL (Create / Edit / Duplicate) -->
+  <div id="blockModal" class="hidden fixed inset-0 z-50 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 modal-backdrop" onclick="closeModalOnBackdrop(event, 'blockModal')">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-zinc-200 overflow-hidden modal-panel" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+        <h3 id="blockModalTitle" class="text-base font-bold text-zinc-900">Nouveau bloc</h3>
+        <button onclick="closeModal('blockModal')" class="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center">✕</button>
+      </div>
+
+      <form id="blockForm" onsubmit="saveBlockForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="blockId" />
+
+        <!-- Title -->
+        <div>
+          <label class="block text-xs font-semibold text-zinc-700 mb-1">Titre du bloc *</label>
+          <input type="text" id="blockTitle" required placeholder="Ex: Révision chapitre 4, Deep work..." class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900" />
+        </div>
+
+        <!-- Type: Session flexible vs Événement fixe -->
+        <div>
+          <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Nature du créneau</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="blockType" value="flexible" class="peer sr-only" checked />
+              <div class="p-2.5 rounded-xl border border-zinc-200 peer-checked:border-zinc-900 peer-checked:bg-zinc-50 transition flex items-center gap-2">
+                <span class="w-3 h-3 rounded-sm border border-dashed border-zinc-600 inline-block"></span>
+                <div>
+                  <div class="text-xs font-semibold text-zinc-900">Session flexible</div>
+                  <div class="text-[10px] text-zinc-500">Créneau adaptable</div>
+                </div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="blockType" value="fixed" class="peer sr-only" />
+              <div class="p-2.5 rounded-xl border border-zinc-200 peer-checked:border-zinc-900 peer-checked:bg-zinc-50 transition flex items-center gap-2">
+                <span class="w-3 h-3 rounded-sm bg-zinc-800 inline-block"></span>
+                <div>
+                  <div class="text-xs font-semibold text-zinc-900">Événement fixe</div>
+                  <div class="text-[10px] text-zinc-500">Rendez-vous, cours</div>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Date & Hours -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Date</label>
+            <input type="date" id="blockDate" required class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium focus:outline-none focus:border-zinc-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Début</label>
+            <input type="time" id="blockStart" step="900" required class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium focus:outline-none focus:border-zinc-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Fin</label>
+            <input type="time" id="blockEnd" step="900" required class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium focus:outline-none focus:border-zinc-900" />
+          </div>
+        </div>
+
+        <!-- Domain & Project -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Domaine</label>
+            <select id="blockDomain" class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium bg-white focus:outline-none focus:border-zinc-900"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Projet / Contexte</label>
+            <input type="text" id="blockProject" placeholder="Ex: Mémoire, Client A..." class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs focus:outline-none focus:border-zinc-900" />
+          </div>
+        </div>
+
+        <!-- Linked Objective -->
+        <div>
+          <label class="block text-xs font-semibold text-zinc-700 mb-1">Rattacher à un objectif (optionnel)</label>
+          <select id="blockObjective" class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium bg-white focus:outline-none focus:border-zinc-900">
+            <option value="">Aucun objectif rattaché</option>
+          </select>
+        </div>
+
+        <!-- Completed status -->
+        <label class="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+          <input type="checkbox" id="blockCompleted" class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900" />
+          <span class="text-xs font-medium text-zinc-700">Marquer ce bloc comme effectué</span>
+        </label>
+
+        <!-- Duplicate section (shown only when editing existing block) -->
+        <div id="duplicateBlockSection" class="hidden pt-3 border-t border-zinc-100">
+          <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Dupliquer vers une autre date</label>
+          <div class="flex items-center gap-2">
+            <input type="date" id="duplicateTargetDate" class="flex-1 px-2.5 py-1.5 rounded-xl border border-zinc-200 text-xs" />
+            <button type="button" onclick="duplicateCurrentBlock()" class="px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold transition">
+              Dupliquer
+            </button>
+          </div>
+        </div>
+
+        <!-- Footer Buttons -->
+        <div class="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
+          <button type="button" id="deleteBlockBtn" onclick="deleteCurrentBlock()" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+            Supprimer
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="closeModal('blockModal')" class="px-3.5 py-2 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-100 transition">
+              Annuler
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 transition shadow-xs">
+              Enregistrer
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. TASK MODAL (Create / Edit) -->
+  <div id="taskModal" class="hidden fixed inset-0 z-50 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 modal-backdrop" onclick="closeModalOnBackdrop(event, 'taskModal')">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-zinc-200 overflow-hidden modal-panel" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+        <h3 id="taskModalTitle" class="text-base font-bold text-zinc-900">Nouvelle tâche</h3>
+        <button onclick="closeModal('taskModal')" class="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center">✕</button>
+      </div>
+
+      <form id="taskForm" onsubmit="saveTaskForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="taskId" />
+
+        <div>
+          <label class="block text-xs font-semibold text-zinc-700 mb-1">Titre *</label>
+          <input type="text" id="taskTitle" required placeholder="Ex: Relire le dossier, Sport 30 min..." class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900" />
+        </div>
+
+        <!-- Type selector -->
+        <div>
+          <label class="block text-xs font-semibold text-zinc-700 mb-1.5">Type d'élément</label>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="taskType" value="action" class="peer sr-only" checked onchange="onTaskTypeChange()" />
+              <div class="p-2 rounded-xl border border-zinc-200 peer-checked:border-zinc-900 peer-checked:bg-zinc-50 text-center transition">
+                <div class="text-sm">✅</div>
+                <div class="text-xs font-semibold text-zinc-800 mt-0.5">Action</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="taskType" value="routine" class="peer sr-only" onchange="onTaskTypeChange()" />
+              <div class="p-2 rounded-xl border border-zinc-200 peer-checked:border-zinc-900 peer-checked:bg-zinc-50 text-center transition">
+                <div class="text-sm">🔄</div>
+                <div class="text-xs font-semibold text-zinc-800 mt-0.5">Routine</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="taskType" value="objectif" class="peer sr-only" onchange="onTaskTypeChange()" />
+              <div class="p-2 rounded-xl border border-zinc-200 peer-checked:border-zinc-900 peer-checked:bg-zinc-50 text-center transition">
+                <div class="text-sm">🎯</div>
+                <div class="text-xs font-semibold text-zinc-800 mt-0.5">Objectif</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Date (for Action) -->
+        <div id="taskDateWrapper">
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-semibold text-zinc-700">Date prévue (laisser vide = sans date)</label>
+            <button type="button" onclick="document.getElementById('taskDate').value = ''" class="text-[11px] text-zinc-500 hover:text-zinc-800 underline">Retirer la date</button>
+          </div>
+          <input type="date" id="taskDate" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium focus:outline-none focus:border-zinc-900" />
+        </div>
+
+        <!-- Domain & Project -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Domaine</label>
+            <select id="taskDomain" class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs font-medium bg-white focus:outline-none focus:border-zinc-900"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-zinc-700 mb-1">Projet / Note</label>
+            <input type="text" id="taskProject" placeholder="Ex: Trimestre 4..." class="w-full px-2.5 py-2 rounded-xl border border-zinc-200 text-xs focus:outline-none focus:border-zinc-900" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
+          <button type="button" id="deleteTaskBtn" onclick="deleteCurrentTask()" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+            Supprimer
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" onclick="closeModal('taskModal')" class="px-3.5 py-2 rounded-xl text-xs font-medium text-zinc-600 hover:bg-zinc-100 transition">
+              Annuler
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 transition">
+              Enregistrer
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. DOMAINS MODAL -->
+  <div id="domainsModal" class="hidden fixed inset-0 z-50 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 modal-backdrop" onclick="closeModalOnBackdrop(event, 'domainsModal')">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-zinc-200 overflow-hidden modal-panel" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-zinc-900">Domaines & Catégories</h3>
+          <p class="text-xs text-zinc-500">Organise tes blocs et tâches par grands pôles de vie</p>
+        </div>
+        <button onclick="closeModal('domainsModal')" class="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <!-- Existing domains list -->
+        <div id="domainsManageList" class="space-y-2"></div>
+
+        <!-- Add / Edit Domain Form -->
+        <form id="domainForm" onsubmit="saveDomainForm(event)" class="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200/80 space-y-3">
+          <div class="text-xs font-bold text-zinc-800" id="domainFormHeader">Ajouter un domaine</div>
+          <input type="hidden" id="editDomainId" />
+          <div class="flex gap-2">
+            <input type="text" id="domainEmoji" maxlength="4" value="📌" placeholder="Emoji" class="w-14 text-center px-2 py-2 rounded-xl border border-zinc-200 bg-white text-base" />
+            <input type="text" id="domainName" required placeholder="Nom du domaine (ex: Création)" class="flex-1 px-3 py-2 rounded-xl border border-zinc-200 bg-white text-xs font-medium" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-zinc-600 mb-1.5">Couleur</label>
+            <div id="colorPalettePicker" class="flex flex-wrap gap-2"></div>
+          </div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button type="button" id="cancelEditDomainBtn" onclick="resetDomainForm()" class="hidden px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-600 hover:bg-zinc-200/70">
+              Annuler
+            </button>
+            <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-zinc-900 text-white text-xs font-semibold hover:bg-zinc-800 transition">
+              Enregistrer le domaine
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. ORGANISATION MODAL (Templates & Copy Week) -->
+  <div id="orgModal" class="hidden fixed inset-0 z-50 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 modal-backdrop" onclick="closeModalOnBackdrop(event, 'orgModal')">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-zinc-200 overflow-hidden modal-panel" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-zinc-900">Organisation de la semaine</h3>
+          <p class="text-xs text-zinc-500">Gagne du temps avec la duplication et les semaines types</p>
+        </div>
+        <button onclick="closeModal('orgModal')" class="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-5 space-y-5 max-h-[78vh] overflow-y-auto">
+        <!-- Mode selector for applying -->
+        <div class="p-3 rounded-xl bg-zinc-50 border border-zinc-200/80 flex items-center justify-between gap-3">
+          <span class="text-xs font-semibold text-zinc-700">Mode d'application :</span>
+          <div class="flex items-center gap-3 text-xs">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="applyMode" value="append" checked class="text-zinc-900" />
+              <span>Ajouter aux blocs</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="applyMode" value="replace" class="text-zinc-900" />
+              <span>Remplacer la semaine</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Copy previous week -->
+        <div class="flex items-center justify-between p-3.5 rounded-xl border border-zinc-200 hover:border-zinc-300 transition">
+          <div>
+            <div class="text-xs font-bold text-zinc-900">Copier la semaine précédente</div>
+            <div class="text-[11px] text-zinc-500 mt-0.5">Importe les blocs de la semaine d'avant sur celle-ci</div>
+          </div>
+          <button onclick="copyPreviousWeek()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition shrink-0">
+            Copier
+          </button>
+        </div>
+
+        <!-- Save current week as template -->
+        <div class="space-y-2">
+          <label class="block text-xs font-bold text-zinc-800">Enregistrer la semaine actuelle comme modèle</label>
+          <div class="flex gap-2">
+            <input type="text" id="newTemplateName" placeholder="Ex: Semaine type, Partiels, Vacances..." class="flex-1 px-3 py-2 rounded-xl border border-zinc-200 text-xs focus:outline-none focus:border-zinc-900" />
+            <button onclick="saveCurrentWeekAsTemplate()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition shrink-0">
+              Enregistrer
+            </button>
+          </div>
+        </div>
+
+        <!-- Saved Templates List -->
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-zinc-800">Semaines types enregistrées</div>
+          <div id="templatesList" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. SETTINGS MODAL -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center p-4 modal-backdrop" onclick="closeModalOnBackdrop(event, 'settingsModal')">
+    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-zinc-200 overflow-hidden modal-panel" onclick="event.stopPropagation()">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-zinc-900">Réglages & Sauvegarde</h3>
+        <button onclick="closeModal('settingsModal')" class="w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+        <!-- Day Hours -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-bold text-zinc-800">Amplitude horaire du calendrier</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] text-zinc-500 mb-1">Début de journée</label>
+              <select id="settingStartHour" onchange="updateSettingsFromUI()" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium bg-white">
+                <option value="5">05:00</option>
+                <option value="6">06:00</option>
+                <option value="7">07:00</option>
+                <option value="8">08:00</option>
+                <option value="9">09:00</option>
+                <option value="10">10:00</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-zinc-500 mb-1">Fin de journée</label>
+              <select id="settingEndHour" onchange="updateSettingsFromUI()" class="w-full px-3 py-2 rounded-xl border border-zinc-200 text-xs font-medium bg-white">
+                <option value="18">18:00</option>
+                <option value="19">19:00</option>
+                <option value="20">20:00</option>
+                <option value="21">21:00</option>
+                <option value="22">22:00</option>
+                <option value="23">23:00</option>
+                <option value="24">00:00 (Minuit)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Display Density -->
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-zinc-800">Densité d'affichage</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="densityComfortableBtn" onclick="setDensity('comfortable')" class="py-2 px-3 rounded-xl border text-xs font-semibold transition">
+              Confortable
+            </button>
+            <button type="button" id="densityCompactBtn" onclick="setDensity('compact')" class="py-2 px-3 rounded-xl border text-xs font-semibold transition">
+              Compact
+            </button>
+          </div>
+        </div>
+
+        <!-- JSON Backup -->
+        <div class="pt-3 border-t border-zinc-100 space-y-2.5">
+          <div class="text-xs font-bold text-zinc-800">Sauvegarde locale (JSON)</div>
+          <p class="text-[11px] text-zinc-500 leading-relaxed">
+            Tes données sont stockées uniquement dans ce navigateur. Pense à exporter régulièrement une sauvegarde.
+          </p>
+          <div class="flex gap-2">
+            <button onclick="exportDataJSON()" class="flex-1 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition">
+              ⬇️ Exporter (.json)
+            </button>
+            <label class="flex-1 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-semibold text-center cursor-pointer transition">
+              ⬆️ Importer (.json)
+              <input type="file" id="importJsonInput" accept=".json" class="hidden" onchange="importDataJSON(event)" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Danger Zone -->
+        <div class="pt-3 border-t border-zinc-100 space-y-2.5">
+          <div class="text-xs font-bold text-rose-600">Zone sensible</div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="restoreExampleData()" class="px-3 py-2 rounded-xl border border-zinc-200 hover:bg-zinc-50 text-zinc-700 text-xs font-medium transition">
+              Charger l'exemple
+            </button>
+            <button id="clearAllConfirmBtn" onclick="handleClearAllData()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition">
+              Tout effacer
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC -->
+  <!-- ===================================================================== -->
+  <script>
+    const STORAGE_KEY = 'mon_planning_selyan_v1';
+
+    // Color presets for Domains
+    const COLOR_PALETTE = [
+      { id: 'indigo', label: 'Indigo', bg: '#eef2ff', border: '#6366f1', text: '#3730a3', dot: '#4f46e5' },
+      { id: 'emerald', label: 'Émeraude', bg: '#ecfdf5', border: '#10b981', text: '#065f46', dot: '#059669' },
+      { id: 'amber', label: 'Ambre', bg: '#fffbeb', border: '#f59e0b', text: '#92400e', dot: '#d97706' },
+      { id: 'rose', label: 'Corail', bg: '#fff1f2', border: '#f43f5e', text: '#9f1239', dot: '#e11d48' },
+      { id: 'sky', label: 'Ciel', bg: '#f0f9ff', border: '#0ea5e9', text: '#075985', dot: '#0284c7' },
+      { id: 'violet', label: 'Violet', bg: '#f5f3ff', border: '#8b5cf6', text: '#5b21b6', dot: '#7c3aed' },
+      { id: 'slate', label: 'Ardoise', bg: '#f8fafc', border: '#64748b', text: '#1e293b', dot: '#475569' }
+    ];
+
+    // Default Domains
+    const DEFAULT_DOMAINS = [
+      { id: 'dom_cours', name: 'Cours & Études', emoji: '📚', color: 'indigo' },
+      { id: 'dom_travail', name: 'Travail & Projets', emoji: '💼', color: 'sky' },
+      { id: 'dom_sport', name: 'Sport & Santé', emoji: '🏃‍♂️', color: 'emerald' },
+      { id: 'dom_perso', name: 'Personnel', emoji: '🌿', color: 'amber' }
+    ];
+
+    // Application State
+    let state = {
+      settings: {
+        startHour: 7,
+        endHour: 22,
+        density: 'comfortable', // 'comfortable' | 'compact'
+        showExampleBanner: true,
+        sidebarOpen: true
+      },
+      domains: [],
+      blocks: [],
+      tasks: [], // { id, title, type: 'action'|'routine'|'objectif', date: 'YYYY-MM-DD'|null, domainId, project, completed: bool, completedDates: [] }
+      templates: [] // { id, name, blocks: [ { dayOffset, startTime, endTime, title, type, domainId, project } ] }
+    };
+
+    // UI transient state
+    let currentWeekStart = getMonday(new Date()); // Date object (Monday 00:00)
+    let selectedSidebarDate = toISODate(new Date()); // 'YYYY-MM-DD'
+    let activeDomainFilter = null; // null or domainId
+    let selectedColorForDomain = 'indigo';
+    let clearAllStep = 0;
+
+    // Drag-to-create state
+    let dragCreate = {
+      active: false,
+      dayIndex: null,
+      dateStr: null,
+      startMinutes: 0,
+      currentMinutes: 0,
+      previewEl: null
+    };
+
+    // =========================================================================
+    // DATE & TIME UTILITIES
+    // =========================================================================
+    function getMonday(d) {
+      const date = new Date(d);
+      date.setHours(0, 0, 0, 0);
+      const day = date.getDay();
+      const diff = date.getDate() - day + (day === 0 ? -6 : 1);
+      date.setDate(diff);
+      return date;
+    }
+
+    function addDays(date, days) {
+      const res = new Date(date);
+      res.setDate(res.getDate() + days);
+      return res;
+    }
+
+    function toISODate(date) {
+      const d = new Date(date);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function parseISODate(str) {
+      const [y, m, d] = str.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function timeToMinutes(timeStr) {
+      const [h, m] = timeStr.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function minutesToTime(mins) {
+      const clamped = Math.max(0, Math.min(24 * 60, mins));
+      const h = Math.floor(clamped / 60);
+      const m = clamped % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function getISOWeekNumber(date) {
+      const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+      const dayNum = d.getUTCDay() || 7;
+      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+      return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+    }
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    // =========================================================================
+    // SEED EXAMPLE DATA
+    // =========================================================================
+    function buildExampleData() {
+      const mon = getMonday(new Date());
+      const dStr = (offset) => toISODate(addDays(mon, offset));
+      const todayStr = toISODate(new Date());
+
+      const obj1Id = uid('task');
+      const obj2Id = uid('task');
+
+      return {
+        settings: {
+          startHour: 7,
+          endHour: 22,
+          density: 'comfortable',
+          showExampleBanner: true,
+          sidebarOpen: true
+        },
+        domains: JSON.parse(JSON.stringify(DEFAULT_DOMAINS)),
+        blocks: [
+          {
+            id: uid('blk'),
+            date: dStr(0),
+            startTime: '08:30',
+            endTime: '10:30',
+            title: 'Cours magistral · Algorithmique',
+            type: 'fixed',
+            domainId: 'dom_cours',
+            project: 'Semestre 1',
+            objectiveId: '',
+            completed: true
+          },
+          {
+            id: uid('blk'),
+            date: dStr(0),
+            startTime: '14:00',
+            endTime: '16:30',
+            title: 'Rédaction du plan de mémoire',
+            type: 'flexible',
+            domainId: 'dom_cours',
+            project: 'Mémoire',
+            objectiveId: obj1Id,
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(1),
+            startTime: '09:00',
+            endTime: '11:30',
+            title: 'Deep work · Développement interface',
+            type: 'flexible',
+            domainId: 'dom_travail',
+            project: 'App Planning',
+            objectiveId: obj2Id,
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(1),
+            startTime: '18:00',
+            endTime: '19:15',
+            title: 'Course à pied & étirements',
+            type: 'flexible',
+            domainId: 'dom_sport',
+            project: '',
+            objectiveId: '',
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(2),
+            startTime: '10:00',
+            endTime: '12:00',
+            title: 'TD · Analyse de données',
+            type: 'fixed',
+            domainId: 'dom_cours',
+            project: 'Semestre 1',
+            objectiveId: '',
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(2),
+            startTime: '15:00',
+            endTime: '17:00',
+            title: 'Revue bibliographique',
+            type: 'flexible',
+            domainId: 'dom_cours',
+            project: 'Mémoire',
+            objectiveId: obj1Id,
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(3),
+            startTime: '09:30',
+            endTime: '11:00',
+            title: 'Point d’avancement équipe',
+            type: 'fixed',
+            domainId: 'dom_travail',
+            project: 'App Planning',
+            objectiveId: '',
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(4),
+            startTime: '08:30',
+            endTime: '11:00',
+            title: 'Session focus · Prototypage',
+            type: 'flexible',
+            domainId: 'dom_travail',
+            project: 'App Planning',
+            objectiveId: obj2Id,
+            completed: false
+          },
+          {
+            id: uid('blk'),
+            date: dStr(5),
+            startTime: '10:30',
+            endTime: '12:00',
+            title: 'Courses & préparation repas',
+            type: 'flexible',
+            domainId: 'dom_perso',
+            project: '',
+            objectiveId: '',
+            completed: false
+          }
+        ],
+        tasks: [
+          {
+            id: uid('task'),
+            title: 'Boire 1,5L d’eau & 10 min de lecture',
+            type: 'routine',
+            date: null,
+            domainId: 'dom_sport',
+            project: '',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: uid('task'),
+            title: 'Revue rapide du planning du lendemain (5 min)',
+            type: 'routine',
+            date: null,
+            domainId: 'dom_perso',
+            project: '',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: uid('task'),
+            title: 'Envoyer le mail de confirmation au tuteur',
+            type: 'action',
+            date: todayStr,
+            domainId: 'dom_cours',
+            project: 'Mémoire',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: uid('task'),
+            title: 'Trier les notes de cours de la semaine',
+            type: 'action',
+            date: todayStr,
+            domainId: 'dom_cours',
+            project: '',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: obj1Id,
+            title: 'Finaliser la problématique et le plan détaillé du mémoire',
+            type: 'objectif',
+            date: null,
+            domainId: 'dom_cours',
+            project: 'Mémoire',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: obj2Id,
+            title: 'Livrer la v1 fonctionnelle de l’outil de planning',
+            type: 'objectif',
+            date: null,
+            domainId: 'dom_travail',
+            project: 'App Planning',
+            completed: false,
+            completedDates: []
+          },
+          {
+            id: uid('task'),
+            title: 'Prendre rendez-vous chez le dentiste',
+            type: 'action',
+            date: null,
+            domainId: 'dom_perso',
+            project: '',
+            completed: false,
+            completedDates: []
+          }
+        ],
+        templates: [
+          {
+            id: 'tpl_default',
+            name: 'Semaine type équilibrée',
+            blocks: [
+              { dayOffset: 0, startTime: '08:30', endTime: '10:30', title: 'Bloc focus matin', type: 'flexible', domainId: 'dom_travail', project: '' },
+              { dayOffset: 1, startTime: '18:00', endTime: '19:15', title: 'Séance de sport', type: 'flexible', domainId: 'dom_sport', project: '' },
+              { dayOffset: 2, startTime: '09:00', endTime: '11:30', title: 'Travail de fond', type: 'flexible', domainId: 'dom_cours', project: '' },
+              { dayOffset: 4, startTime: '16:00', endTime: '17:00', title: 'Bilan de la semaine', type: 'flexible', domainId: 'dom_perso', project: '' }
+            ]
+          }
+        ]
+      };
+    }
+
+    // =========================================================================
+    // STORAGE & INITIALIZATION
+    // =========================================================================
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          state = buildExampleData();
+          saveState();
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        state = {
+          settings: {
+            startHour: parsed.settings?.startHour ?? 7,
+            endHour: parsed.settings?.endHour ?? 22,
+            density: parsed.settings?.density ?? 'comfortable',
+            showExampleBanner: parsed.settings?.showExampleBanner ?? false,
+            sidebarOpen: parsed.settings?.sidebarOpen ?? true
+          },
+          domains: Array.isArray(parsed.domains) && parsed.domains.length ? parsed.domains : JSON.parse(JSON.stringify(DEFAULT_DOMAINS)),
+          blocks: Array.isArray(parsed.blocks) ? parsed.blocks : [],
+          tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+          templates: Array.isArray(parsed.templates) ? parsed.templates : []
+        };
+      } catch (err) {
+        console.error('Erreur chargement localStorage:', err);
+        state = buildExampleData();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        console.error('Erreur sauvegarde localStorage:', err);
+      }
+    }
+
+    function getDomainById(id) {
+      return state.domains.find(d => d.id === id) || state.domains[0] || { id: 'default', name: 'Général', emoji: '📌', color: 'slate' };
+    }
+
+    function getColorTokens(colorId) {
+      return COLOR_PALETTE.find(c => c.id === colorId) || COLOR_PALETTE[0];
+    }
+
+    // =========================================================================
+    // TOAST FEEDBACK
+    // =========================================================================
+    function showToast(message) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      el.className = 'px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-medium shadow-lg flex items-center gap-2 transition-all duration-200 opacity-0 translate-y-2';
+      el.textContent = message;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('opacity-0', 'translate-y-2');
+      });
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 220);
+      }, 2400);
+    }
+
+    // =========================================================================
+    // RENDER HEADER & DOMAIN PILLS
+    // =========================================================================
+    function renderHeader() {
+      const weekEnd = addDays(currentWeekStart, 6);
+      const fmtMonth = new Intl.DateTimeFormat('fr-FR', { month: 'long' });
+      const fmtDayMonth = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+
+      let rangeText = '';
+      if (currentWeekStart.getMonth() === weekEnd.getMonth()) {
+        rangeText = `${currentWeekStart.getDate()} – ${weekEnd.getDate()} ${fmtMonth.format(weekEnd)} ${weekEnd.getFullYear()}`;
+      } else {
+        rangeText = `${fmtDayMonth.format(currentWeekStart)} – ${fmtDayMonth.format(weekEnd)} ${weekEnd.getFullYear()}`;
+      }
+
+      document.getElementById('weekRangeLabel').textContent = rangeText;
+      document.getElementById('weekNumberBadge').textContent = `Sem. ${getISOWeekNumber(currentWeekStart)}`;
+
+      // Example Banner visibility
+      const banner = document.getElementById('exampleBanner');
+      if (state.settings.showExampleBanner) {
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // Domain Filter Pills
+      const pillsBar = document.getElementById('domainPillsBar');
+      pillsBar.innerHTML = '';
+      state.domains.forEach(dom => {
+        const tokens = getColorTokens(dom.color);
+        const isActive = activeDomainFilter === dom.id;
+        const btn = document.createElement('button');
+        btn.className = `inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+          isActive
+            ? 'ring-2 ring-zinc-900/20 font-semibold'
+            : 'opacity-85 hover:opacity-100'
+        }`;
+        btn.style.backgroundColor = tokens.bg;
+        btn.style.borderColor = isActive ? tokens.dot : 'transparent';
+        btn.style.color = tokens.text;
+        btn.innerHTML = `<span>${dom.emoji}</span><span>${dom.name}</span>`;
+        btn.title = isActive ? 'Afficher tous les domaines' : `Filtrer par ${dom.name}`;
+        btn.onclick = () => {
+          activeDomainFilter = isActive ? null : dom.id;
+          renderAll();
+        };
+        pillsBar.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // RENDER CALENDAR GRID
+    // =========================================================================
+    function getHourHeight() {
+      return state.settings.density === 'compact' ? 40 : 56;
+    }
+
+    function renderCalendar() {
+      const startHour = Number(state.settings.startHour);
+      const endHour = Number(state.settings.endHour);
+      const totalHours = Math.max(1, endHour - startHour);
+      const hourHeight = getHourHeight();
+      const totalHeight = totalHours * hourHeight;
+      const todayStr = toISODate(new Date());
+
+      // 1. Render Days Header
+      const daysHeader = document.getElementById('calendarDaysHeader');
+      daysHeader.innerHTML = '';
+      const dayNames = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+
+      for (let i = 0; i < 7; i++) {
+        const dayDate = addDays(currentWeekStart, i);
+        const dateStr = toISODate(dayDate);
+        const isToday = dateStr === todayStr;
+        const isSelected = dateStr === selectedSidebarDate;
+
+        const colHead = document.createElement('button');
+        colHead.type = 'button';
+        colHead.className = `py-2 px-2 flex items-center justify-center gap-1.5 transition text-left hover:bg-zinc-100/70 ${
+          isToday ? 'bg-indigo-50/60' : isSelected ? 'bg-zinc-100/80' : ''
+        }`;
+        colHead.onclick = () => {
+          selectedSidebarDate = dateStr;
+          if (!state.settings.sidebarOpen) {
+            state.settings.sidebarOpen = true;
+            saveState();
+          }
+          renderSidebar();
+          renderCalendar();
+        };
+
+        colHead.innerHTML = `
+          <span class="text-xs font-medium ${isToday ? 'text-indigo-600 font-semibold' : 'text-zinc-500'}">${dayNames[i]}</span>
+          <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
+            isToday
+              ? 'bg-indigo-600 text-white shadow-xs'
+              : isSelected
+              ? 'bg-zinc-800 text-white'
+              : 'text-zinc-800'
+          }">${dayDate.getDate()}</span>
+        `;
+        daysHeader.appendChild(colHead);
+      }
+
+      // 2. Render Time Labels & Horizontal Lines
+      const timeLabelsCol = document.getElementById('timeLabelsCol');
+      const hourLinesOverlay = document.getElementById('hourLinesOverlay');
+      timeLabelsCol.innerHTML = '';
+      hourLinesOverlay.innerHTML = '';
+      timeLabelsCol.style.height = `${totalHeight}px`;
+      hourLinesOverlay.style.height = `${totalHeight}px`;
+
+      for (let h = startHour; h <= endHour; h++) {
+        const topPx = (h - startHour) * hourHeight;
+        if (h < endHour) {
+          // Hour label
+          const lbl = document.createElement('div');
+          lbl.className = 'absolute right-2 -translate-y-1/2 text-[11px] font-medium text-zinc-400';
+          lbl.style.top = `${topPx === 0 ? 8 : topPx}px`;
+          lbl.textContent = `${String(h).padStart(2, '0')}:00`;
+          timeLabelsCol.appendChild(lbl);
+
+          // Main hour horizontal line
+          const line = document.createElement('div');
+          line.className = 'absolute left-0 right-0 border-t border-zinc-200/75';
+          line.style.top = `${topPx}px`;
+          hourLinesOverlay.appendChild(line);
+
+          // Half-hour dashed subtle line
+          const halfLine = document.createElement('div');
+          halfLine.className = 'absolute left-0 right-0 border-t border-dashed border-zinc-100';
+          halfLine.style.top = `${topPx + hourHeight / 2}px`;
+          hourLinesOverlay.appendChild(halfLine);
+        }
+      }
+
+      // 3. Render 7 Day Columns & Blocks
+      const dayColsContainer = document.getElementById('dayColumnsContainer');
+      // Remove old day columns while keeping hourLinesOverlay & currentTimeLine
+      Array.from(dayColsContainer.querySelectorAll('.day-col')).forEach(el => el.remove());
+
+      for (let i = 0; i < 7; i++) {
+        const dayDate = addDays(currentWeekStart, i);
+        const dateStr = toISODate(dayDate);
+        const isToday = dateStr === todayStr;
+
+        const dayCol = document.createElement('div');
+        dayCol.className = `day-col relative z-10 no-select ${isToday ? 'bg-indigo-50/20' : ''}`;
+        dayCol.style.height = `${totalHeight}px`;
+        dayCol.dataset.date = dateStr;
+        dayCol.dataset.dayIndex = i;
+
+        // Drag-to-create listener on empty column space
+        dayCol.addEventListener('mousedown', (e) => handleGridMouseDown(e, dayCol, dateStr, i));
+
+        // Filter blocks for this date
+        const dayBlocks = state.blocks.filter(b => {
+          if (b.date !== dateStr) return false;
+          if (activeDomainFilter && b.domainId !== activeDomainFilter) return false;
+          return true;
+        });
+
+        // Compute simple overlap columns so concurrent blocks sit side by side
+        const positioned = computeOverlapLayout(dayBlocks);
+
+        positioned.forEach(({ block, colIndex, totalCols }) => {
+          const blockEl = createBlockElement(block, startHour, endHour, hourHeight, colIndex, totalCols);
+          if (blockEl) dayCol.appendChild(blockEl);
+        });
+
+        dayColsContainer.appendChild(dayCol);
+      }
+
+      updateCurrentTimeIndicator();
+    }
+
+    function computeOverlapLayout(blocks) {
+      const sorted = [...blocks].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      const result = [];
+      for (let i = 0; i < sorted.length; i++) {
+        const curr = sorted[i];
+        const currStart = timeToMinutes(curr.startTime);
+        const currEnd = timeToMinutes(curr.endTime);
+        const overlapping = sorted.filter(other => {
+          const oStart = timeToMinutes(other.startTime);
+          const oEnd = timeToMinutes(other.endTime);
+          return currStart < oEnd && currEnd > oStart;
+        });
+        const colIndex = overlapping.findIndex(o => o.id === curr.id);
+        result.push({
+          block: curr,
+          colIndex: Math.max(0, colIndex),
+          totalCols: Math.max(1, overlapping.length)
+        });
+      }
+      return result;
+    }
+
+    function createBlockElement(block, startHour, endHour, hourHeight, colIndex, totalCols) {
+      const startMins = timeToMinutes(block.startTime);
+      const endMins = timeToMinutes(block.endTime);
+      const gridStartMins = startHour * 60;
+      const gridEndMins = endHour * 60;
+
+      const visibleStart = Math.max(startMins, gridStartMins);
+      const visibleEnd = Math.min(endMins, gridEndMins);
+      if (visibleEnd <= visibleStart) return null;
+
+      const topPx = ((visibleStart - gridStartMins) / 60) * hourHeight;
+      const heightPx = Math.max(22, ((visibleEnd - visibleStart) / 60) * hourHeight - 2);
+
+      const domain = getDomainById(block.domainId);
+      const tokens = getColorTokens(domain.color);
+      const isFlexible = block.type === 'flexible';
+
+      const widthPercent = 100 / totalCols;
+      const leftPercent = colIndex * widthPercent;
+
+      const el = document.createElement('div');
+      el.className = `absolute rounded-xl px-2 py-1 cursor-pointer transition-shadow hover:shadow-md overflow-hidden flex flex-col justify-between group ${
+        isFlexible ? 'block-flexible' : 'block-fixed'
+      } ${block.completed ? 'opacity-60' : ''}`;
+
+      el.style.top = `${topPx + 1}px`;
+      el.style.height = `${heightPx}px`;
+      el.style.left = `calc(${leftPercent}% + 3px)`;
+      el.style.width = `calc(${widthPercent}% - 6px)`;
+      el.style.backgroundColor = tokens.bg;
+      el.style.borderColor = tokens.border;
+      el.style.color = tokens.text;
+
+      // Prevent drag-to-create when clicking on a block
+      el.addEventListener('mousedown', (e) => e.stopPropagation());
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEditBlockModal(block.id);
+      });
+
+      const isCompactHeight = heightPx < 42;
+      const linkedObj = block.objectiveId ? state.tasks.find(t => t.id === block.objectiveId) : null;
+
+      el.innerHTML = `
+        <div class="flex items-start justify-between gap-1 min-w-0">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1 min-w-0">
+              <span class="text-[11px] shrink-0">${domain.emoji}</span>
+              <span class="text-xs font-semibold truncate ${block.completed ? 'line-through' : ''}">${escapeHTML(block.title)}</span>
+            </div>
+            ${!isCompactHeight ? `
+              <div class="text-[10px] opacity-80 font-medium mt-0.5 flex items-center gap-1.5 truncate">
+                <span>${block.startTime} – ${block.endTime}</span>
+                ${block.project ? `<span>· ${escapeHTML(block.project)}</span>` : ''}
+              </div>
+            ` : ''}
+          </div>
+          <button type="button" title="${block.completed ? 'Marquer non effectué' : 'Marquer effectué'}"
+            class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+              block.completed
+                ? 'bg-zinc-800 border-zinc-800 text-white'
+                : 'bg-white/80 border-current/40 hover:bg-white'
+            }"
+            onclick="toggleBlockCompleted(event, '${block.id}')">
+            ${block.completed ? '<span class="text-[10px] leading-none">✓</span>' : ''}
+          </button>
+        </div>
+        ${heightPx >= 64 && (linkedObj || isFlexible) ? `
+          <div class="flex items-center justify-between gap-1 mt-auto pt-1 text-[10px] opacity-75">
+            <span class="truncate">${linkedObj ? '🎯 ' + escapeHTML(linkedObj.title) : ''}</span>
+            <span class="shrink-0 px-1.5 py-0.2 rounded bg-white/60 font-medium">${isFlexible ? 'Flexible' : 'Fixe'}</span>
+          </div>
+        ` : ''}
+      `;
+
+      return el;
+    }
+
+    function updateCurrentTimeIndicator() {
+      const line = document.getElementById('currentTimeLine');
+      const now = new Date();
+      const todayStr = toISODate(now);
+      const weekDates = Array.from({ length: 7 }, (_, i) => toISODate(addDays(currentWeekStart, i)));
+
+      if (!weekDates.includes(todayStr)) {
+        line.classList.add('hidden');
+        return;
+      }
+
+      const startMins = Number(state.settings.startHour) * 60;
+      const endMins = Number(state.settings.endHour) * 60;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+
+      if (nowMins < startMins || nowMins > endMins) {
+        line.classList.add('hidden');
+        return;
+      }
+
+      const hourHeight = getHourHeight();
+      const topPx = ((nowMins - startMins) / 60) * hourHeight;
+      line.style.top = `${topPx}px`;
+      line.classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // DRAG-TO-CREATE ON CALENDAR GRID
+    // =========================================================================
+    function yToSnappedMinutes(offsetY, colHeight) {
+      const startMins = Number(state.settings.startHour) * 60;
+      const endMins = Number(state.settings.endHour) * 60;
+      const ratio = Math.max(0, Math.min(1, offsetY / colHeight));
+      const rawMins = startMins + ratio * (endMins - startMins);
+      // Snap to 15-minute increments
+      return Math.round(rawMins / 15) * 15;
+    }
+
+    function handleGridMouseDown(e, dayCol, dateStr, dayIndex) {
+      if (e.button !== 0) return;
+      const rect = dayCol.getBoundingClientRect();
+      const offsetY = e.clientY - rect.top;
+      const snappedStart = yToSnappedMinutes(offsetY, rect.height);
+
+      dragCreate.active = true;
+      dragCreate.dayIndex = dayIndex;
+      dragCreate.dateStr = dateStr;
+      dragCreate.startMinutes = snappedStart;
+      dragCreate.currentMinutes = snappedStart + 60; // default 1h
+
+      // Create visual preview box
+      const preview = document.createElement('div');
+      preview.className = 'absolute left-1 right-1 rounded-xl bg-indigo-500/15 border-2 border-dashed border-indigo-500 pointer-events-none z-30 px-2 py-1 text-[11px] font-semibold text-indigo-800';
+      dayCol.appendChild(preview);
+      dragCreate.previewEl = preview;
+      updateDragPreview();
+
+      const onMouseMove = (moveEvent) => {
+        if (!dragCreate.active) return;
+        const currOffsetY = moveEvent.clientY - rect.top;
+        const snappedCurr = yToSnappedMinutes(currOffsetY, rect.height);
+        dragCreate.currentMinutes = snappedCurr === dragCreate.startMinutes ? snappedCurr + 30 : snappedCurr;
+        updateDragPreview();
+      };
+
+      const onMouseUp = () => {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        if (!dragCreate.active) return;
+
+        const minM = Math.min(dragCreate.startMinutes, dragCreate.currentMinutes);
+        const maxM = Math.max(dragCreate.startMinutes, dragCreate.currentMinutes);
+        const finalEnd = maxM - minM < 15 ? minM + 60 : maxM;
+
+        if (dragCreate.previewEl) dragCreate.previewEl.remove();
+        const targetDate = dragCreate.dateStr;
+        dragCreate.active = false;
+        dragCreate.previewEl = null;
+
+        openNewBlockModal({
+          date: targetDate,
+          startTime: minutesToTime(minM),
+          endTime: minutesToTime(finalEnd)
+        });
+      };
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    }
+
+    function updateDragPreview() {
+      if (!dragCreate.previewEl) return;
+      const startGridMins = Number(state.settings.startHour) * 60;
+      const hourHeight = getHourHeight();
+      const minM = Math.min(dragCreate.startMinutes, dragCreate.currentMinutes);
+      const maxM = Math.max(dragCreate.startMinutes, dragCreate.currentMinutes);
+
+      const topPx = ((minM - startGridMins) / 60) * hourHeight;
+      const heightPx = Math.max(20, ((maxM - minM) / 60) * hourHeight);
+
+      dragCreate.previewEl.style.top = `${topPx}px`;
+      dragCreate.previewEl.style.height = `${heightPx}px`;
+      dragCreate.previewEl.textContent = `${minutesToTime(minM)} – ${minutesToTime(maxM)}`;
+    }
+
+    // =========================================================================
+    // RENDER RIGHT SIDEBAR (TODAY & TASKS)
+    // =========================================================================
+    function renderSidebar() {
+      const sidebar = document.getElementById('rightSidebar');
+      if (state.settings.sidebarOpen) {
+        sidebar.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('hidden');
+      }
+
+      const todayStr = toISODate(new Date());
+      const isToday = selectedSidebarDate === todayStr;
+      const selDateObj = parseISODate(selectedSidebarDate);
+
+      document.getElementById('sidebarDayTitle').textContent = isToday ? "Aujourd'hui" : 'Jour sélectionné';
+      const resetBtn = document.getElementById('resetSelectedDateBtn');
+      if (isToday) resetBtn.classList.add('hidden');
+      else resetBtn.classList.remove('hidden');
+
+      const fmtFullDate = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+      document.getElementById('sidebarDateSubtitle').textContent = fmtFullDate.format(selDateObj);
+
+      // 1. Mes routines
+      const routines = state.tasks.filter(t => t.type === 'routine');
+      const routinesCompletedCount = routines.filter(r => (r.completedDates || []).includes(selectedSidebarDate)).length;
+      document.getElementById('routinesCounter').textContent = `${routinesCompletedCount}/${routines.length}`;
+
+      const routinesList = document.getElementById('routinesList');
+      routinesList.innerHTML = '';
+      if (routines.length === 0) {
+        routinesList.innerHTML = `<p class="text-xs text-zinc-400 italic py-1">Aucune routine définie.</p>`;
+      } else {
+        routines.forEach(r => {
+          const isDone = (r.completedDates || []).includes(selectedSidebarDate);
+          const dom = getDomainById(r.domainId);
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-zinc-50 border border-transparent hover:border-zinc-200/70 transition group';
+          row.innerHTML = `
+            <label class="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+              <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleRoutineDate('${r.id}')"
+                class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 cursor-pointer" />
+              <span class="text-xs font-medium truncate ${isDone ? 'line-through text-zinc-400' : 'text-zinc-800'}">${escapeHTML(r.title)}</span>
+            </label>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="text-xs" title="${dom.name}">${dom.emoji}</span>
+              <button onclick="openEditTaskModal('${r.id}')" class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded text-[11px] text-zinc-400 hover:text-zinc-800 hover:bg-zinc-200/60 transition">✎</button>
+            </div>
+          `;
+          routinesList.appendChild(row);
+        });
+      }
+
+      // 2. À faire ce jour (type === 'action' && date === selectedSidebarDate)
+      const dayActions = state.tasks.filter(t => t.type === 'action' && t.date === selectedSidebarDate);
+      document.getElementById('todayTasksCounter').textContent = dayActions.length;
+
+      const todayTasksList = document.getElementById('todayTasksList');
+      todayTasksList.innerHTML = '';
+      if (dayActions.length === 0) {
+        todayTasksList.innerHTML = `<p class="text-xs text-zinc-400 italic py-1">Rien de prévu sur cette liste pour ce jour.</p>`;
+      } else {
+        dayActions.forEach(task => {
+          todayTasksList.appendChild(createTaskRowElement(task, true));
+        });
+      }
+
+      // 3. Travaux en cours (type === 'objectif')
+      const objectives = state.tasks.filter(t => t.type === 'objectif');
+      const objectivesList = document.getElementById('objectivesList');
+      objectivesList.innerHTML = '';
+      if (objectives.length === 0) {
+        objectivesList.innerHTML = `<p class="text-xs text-zinc-400 italic py-1">Aucun objectif en cours.</p>`;
+      } else {
+        objectives.forEach(obj => {
+          const dom = getDomainById(obj.domainId);
+          const tokens = getColorTokens(dom.color);
+          const linkedBlocks = state.blocks.filter(b => b.objectiveId === obj.id);
+          const doneBlocks = linkedBlocks.filter(b => b.completed).length;
+
+          const card = document.createElement('div');
+          card.className = 'p-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/60 hover:bg-white transition group';
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2 min-w-0">
+                <input type="checkbox" ${obj.completed ? 'checked' : ''} onchange="toggleTaskCompleted('${obj.id}')"
+                  class="mt-0.5 w-4 h-4 rounded border-zinc-300 text-zinc-900 cursor-pointer" />
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-zinc-800 leading-snug ${obj.completed ? 'line-through text-zinc-400' : ''}">${escapeHTML(obj.title)}</div>
+                  <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium" style="background:${tokens.bg}; color:${tokens.text}">
+                      ${dom.emoji} ${escapeHTML(dom.name)}
+                    </span>
+                    ${linkedBlocks.length > 0 ? `<span class="text-[10px] text-zinc-500 font-medium">${doneBlocks}/${linkedBlocks.length} bloc(s)</span>` : ''}
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition">
+                <button onclick="scheduleTaskToCalendar('${obj.id}')" title="Planifier un créneau" class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100">+ Bloc</button>
+                <button onclick="openEditTaskModal('${obj.id}')" title="Modifier" class="px-1.5 py-0.5 rounded text-zinc-500 hover:bg-zinc-200/70 text-[11px]">✎</button>
+              </div>
+            </div>
+          `;
+          objectivesList.appendChild(card);
+        });
+      }
+
+      // 4. Tâches sans date (masqué automatiquement si vide)
+      const undatedTasks = state.tasks.filter(t => t.type === 'action' && !t.date);
+      const undatedSection = document.getElementById('undatedSection');
+      if (undatedTasks.length === 0) {
+        undatedSection.classList.add('hidden');
+      } else {
+        undatedSection.classList.remove('hidden');
+        document.getElementById('undatedCounter').textContent = undatedTasks.length;
+        const undatedList = document.getElementById('undatedTasksList');
+        undatedList.innerHTML = '';
+        undatedTasks.forEach(task => {
+          undatedList.appendChild(createTaskRowElement(task, false));
+        });
+      }
+    }
+
+    function createTaskRowElement(task, hasDate) {
+      const dom = getDomainById(task.domainId);
+      const row = document.createElement('div');
+      row.className = 'flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-zinc-50 border border-transparent hover:border-zinc-200/70 transition group';
+
+      row.innerHTML = `
+        <label class="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+          <input type="checkbox" ${task.completed ? 'checked' : ''} onchange="toggleTaskCompleted('${task.id}')"
+            class="w-4 h-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900 cursor-pointer shrink-0" />
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-medium truncate ${task.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}">${escapeHTML(task.title)}</div>
+            ${task.project ? `<div class="text-[10px] text-zinc-400 truncate">${escapeHTML(task.project)}</div>` : ''}
+          </div>
+        </label>
+        <div class="flex items-center gap-1 shrink-0">
+          <span class="text-xs" title="${dom.name}">${dom.emoji}</span>
+          ${!hasDate ? `
+            <button onclick="assignTaskToSelectedDay('${task.id}')" title="Planifier pour le jour affiché"
+              class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[10px] font-semibold transition">
+              → Ce jour
+            </button>
+          ` : `
+            <button onclick="scheduleTaskToCalendar('${task.id}')" title="Créer un bloc dans le calendrier"
+              class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold transition">
+              📅
+            </button>
+          `}
+          <button onclick="openEditTaskModal('${task.id}')" title="Modifier"
+            class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded text-zinc-400 hover:text-zinc-800 hover:bg-zinc-200/60 text-[11px] transition">
+            ✎
+          </button>
+        </div>
+      `;
+      return row;
+    }
+
+    // =========================================================================
+    // BLOCK CRUD & ACTIONS
+    // =========================================================================
+    function populateDomainSelect(selectId, selectedId) {
+      const select = document.getElementById(selectId);
+      select.innerHTML = '';
+      state.domains.forEach(dom => {
+        const opt = document.createElement('option');
+        opt.value = dom.id;
+        opt.textContent = `${dom.emoji} ${dom.name}`;
+        if (dom.id === selectedId) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function populateObjectiveSelect(selectedObjId) {
+      const select = document.getElementById('blockObjective');
+      select.innerHTML = '<option value="">Aucun objectif rattaché</option>';
+      state.tasks.filter(t => t.type === 'objectif').forEach(obj => {
+        const opt = document.createElement('option');
+        opt.value = obj.id;
+        opt.textContent = `🎯 ${obj.title}`;
+        if (obj.id === selectedObjId) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function openNewBlockModal(prefill = {}) {
+      document.getElementById('blockModalTitle').textContent = 'Nouveau bloc';
+      document.getElementById('blockId').value = '';
+      document.getElementById('blockTitle').value = prefill.title || '';
+      document.getElementById('blockDate').value = prefill.date || selectedSidebarDate || toISODate(new Date());
+      document.getElementById('blockStart').value = prefill.startTime || '09:00';
+      document.getElementById('blockEnd').value = prefill.endTime || '10:30';
+      document.getElementById('blockProject').value = prefill.project || '';
+      document.getElementById('blockCompleted').checked = false;
+
+      const radios = document.querySelectorAll('input[name="blockType"]');
+      radios.forEach(r => r.checked = (r.value === (prefill.type || 'flexible')));
+
+      populateDomainSelect('blockDomain', prefill.domainId || state.domains[0]?.id);
+      populateObjectiveSelect(prefill.objectiveId || '');
+
+      document.getElementById('duplicateBlockSection').classList.add('hidden');
+      document.getElementById('deleteBlockBtn').classList.add('hidden');
+
+      openModal('blockModal');
+      setTimeout(() => document.getElementById('blockTitle').focus(), 40);
+    }
+
+    function openEditBlockModal(blockId) {
+      const block = state.blocks.find(b => b.id === blockId);
+      if (!block) return;
+
+      document.getElementById('blockModalTitle').textContent = 'Modifier le bloc';
+      document.getElementById('blockId').value = block.id;
+      document.getElementById('blockTitle').value = block.title;
+      document.getElementById('blockDate').value = block.date;
+      document.getElementById('blockStart').value = block.startTime;
+      document.getElementById('blockEnd').value = block.endTime;
+      document.getElementById('blockProject').value = block.project || '';
+      document.getElementById('blockCompleted').checked = !!block.completed;
+
+      const radios = document.querySelectorAll('input[name="blockType"]');
+      radios.forEach(r => r.checked = (r.value === block.type));
+
+      populateDomainSelect('blockDomain', block.domainId);
+      populateObjectiveSelect(block.objectiveId || '');
+
+      // Show duplicate & delete controls
+      document.getElementById('duplicateBlockSection').classList.remove('hidden');
+      document.getElementById('duplicateTargetDate').value = toISODate(addDays(parseISODate(block.date), 1));
+      document.getElementById('deleteBlockBtn').classList.remove('hidden');
+
+      openModal('blockModal');
+    }
+
+    function saveBlockForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('blockId').value;
+      const title = document.getElementById('blockTitle').value.trim();
+      const date = document.getElementById('blockDate').value;
+      const startTime = document.getElementById('blockStart').value;
+      let endTime = document.getElementById('blockEnd').value;
+      const type = document.querySelector('input[name="blockType"]:checked').value;
+      const domainId = document.getElementById('blockDomain').value;
+      const project = document.getElementById('blockProject').value.trim();
+      const objectiveId = document.getElementById('blockObjective').value;
+      const completed = document.getElementById('blockCompleted').checked;
+
+      if (!title || !date || !startTime || !endTime) return;
+      if (timeToMinutes(endTime) <= timeToMinutes(startTime)) {
+        endTime = minutesToTime(timeToMinutes(startTime) + 60);
+      }
+
+      if (id) {
+        const idx = state.blocks.findIndex(b => b.id === id);
+        if (idx !== -1) {
+          state.blocks[idx] = { ...state.blocks[idx], title, date, startTime, endTime, type, domainId, project, objectiveId, completed };
+        }
+        showToast('Bloc mis à jour');
+      } else {
+        state.blocks.push({
+          id: uid('blk'),
+          title,
+          date,
+          startTime,
+          endTime,
+          type,
+          domainId,
+          project,
+          objectiveId,
+          completed
+        });
+        showToast('Bloc ajouté au planning');
+      }
+
+      saveState();
+      closeModal('blockModal');
+      renderAll();
+    }
+
+    function deleteCurrentBlock() {
+      const id = document.getElementById('blockId').value;
+      if (!id) return;
+      state.blocks = state.blocks.filter(b => b.id !== id);
+      saveState();
+      closeModal('blockModal');
+      renderAll();
+      showToast('Bloc supprimé');
+    }
+
+    function duplicateCurrentBlock() {
+      const id = document.getElementById('blockId').value;
+      const targetDate = document.getElementById('duplicateTargetDate').value;
+      const source = state.blocks.find(b => b.id === id);
+      if (!source || !targetDate) return;
+
+      state.blocks.push({
+        ...source,
+        id: uid('blk'),
+        date: targetDate,
+        completed: false // Marked as uncompleted per spec
+      });
+
+      saveState();
+      closeModal('blockModal');
+      renderAll();
+      showToast(`Bloc dupliqué vers le ${parseISODate(targetDate).toLocaleDateString('fr-FR')}`);
+    }
+
+    function toggleBlockCompleted(e, blockId) {
+      e.stopPropagation();
+      const block = state.blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block.completed = !block.completed;
+      saveState();
+      renderAll();
+    }
+
+    // =========================================================================
+    // TASK CRUD & ACTIONS
+    // =========================================================================
+    function openNewTaskModal(defaultType = 'action') {
+      document.getElementById('taskModalTitle').textContent = 'Nouvelle tâche';
+      document.getElementById('taskId').value = '';
+      document.getElementById('taskTitle').value = '';
+      document.getElementById('taskProject').value = '';
+      document.getElementById('taskDate').value = defaultType === 'action' ? selectedSidebarDate : '';
+
+      document.querySelectorAll('input[name="taskType"]').forEach(r => {
+        r.checked = (r.value === defaultType);
+      });
+      onTaskTypeChange();
+
+      populateDomainSelect('taskDomain', state.domains[0]?.id);
+      document.getElementById('deleteTaskBtn').classList.add('hidden');
+
+      openModal('taskModal');
+      setTimeout(() => document.getElementById('taskTitle').focus(), 40);
+    }
+
+    function openEditTaskModal(taskId) {
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+
+      document.getElementById('taskModalTitle').textContent = 'Modifier la tâche';
+      document.getElementById('taskId').value = task.id;
+      document.getElementById('taskTitle').value = task.title;
+      document.getElementById('taskProject').value = task.project || '';
+      document.getElementById('taskDate').value = task.date || '';
+
+      document.querySelectorAll('input[name="taskType"]').forEach(r => {
+        r.checked = (r.value === task.type);
+      });
+      onTaskTypeChange();
+
+      populateDomainSelect('taskDomain', task.domainId);
+      document.getElementById('deleteTaskBtn').classList.remove('hidden');
+
+      openModal('taskModal');
+    }
+
+    function onTaskTypeChange() {
+      const type = document.querySelector('input[name="taskType"]:checked').value;
+      const dateWrap = document.getElementById('taskDateWrapper');
+      if (type === 'action') {
+        dateWrap.classList.remove('hidden');
+      } else {
+        dateWrap.classList.add('hidden');
+      }
+    }
+
+    function saveTaskForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('taskId').value;
+      const title = document.getElementById('taskTitle').value.trim();
+      const type = document.querySelector('input[name="taskType"]:checked').value;
+      const dateVal = document.getElementById('taskDate').value;
+      const domainId = document.getElementById('taskDomain').value;
+      const project = document.getElementById('taskProject').value.trim();
+
+      if (!title) return;
+      const finalDate = type === 'action' ? (dateVal || null) : null;
+
+      if (id) {
+        const idx = state.tasks.findIndex(t => t.id === id);
+        if (idx !== -1) {
+          state.tasks[idx] = { ...state.tasks[idx], title, type, date: finalDate, domainId, project };
+        }
+        showToast('Tâche mise à jour');
+      } else {
+        state.tasks.push({
+          id: uid('task'),
+          title,
+          type,
+          date: finalDate,
+          domainId,
+          project,
+          completed: false,
+          completedDates: []
+        });
+        showToast('Tâche enregistrée');
+      }
+
+      saveState();
+      closeModal('taskModal');
+      renderSidebar();
+    }
+
+    function deleteCurrentTask() {
+      const id = document.getElementById('taskId').value;
+      if (!id) return;
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      saveState();
+      closeModal('taskModal');
+      renderAll();
+      showToast('Élément supprimé');
+    }
+
+    function toggleTaskCompleted(taskId) {
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      task.completed = !task.completed;
+      saveState();
+      renderSidebar();
+    }
+
+    function toggleRoutineDate(routineId) {
+      const routine = state.tasks.find(t => t.id === routineId);
+      if (!routine) return;
+      if (!Array.isArray(routine.completedDates)) routine.completedDates = [];
+      const idx = routine.completedDates.indexOf(selectedSidebarDate);
+      if (idx === -1) {
+        routine.completedDates.push(selectedSidebarDate);
+      } else {
+        routine.completedDates.splice(idx, 1);
+      }
+      saveState();
+      renderSidebar();
+    }
+
+    function assignTaskToSelectedDay(taskId) {
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      task.date = selectedSidebarDate;
+      saveState();
+      renderSidebar();
+      showToast('Tâche planifiée pour ce jour');
+    }
+
+    function scheduleTaskToCalendar(taskId) {
+      const task = state.tasks.find(t => t.id === taskId);
+      if (!task) return;
+      openNewBlockModal({
+        title: task.title,
+        date: task.date || selectedSidebarDate,
+        startTime: '14:00',
+        endTime: '15:00',
+        type: 'flexible',
+        domainId: task.domainId,
+        project: task.project || '',
+        objectiveId: task.type === 'objectif' ? task.id : ''
+      });
+    }
+
+    // =========================================================================
+    // DOMAINS MANAGEMENT
+    // =========================================================================
+    function openDomainsModal() {
+      resetDomainForm();
+      renderDomainsManageList();
+      openModal('domainsModal');
+    }
+
+    function renderColorPalettePicker() {
+      const picker = document.getElementById('colorPalettePicker');
+      picker.innerHTML = '';
+      COLOR_PALETTE.forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-7 h-7 rounded-full flex items-center justify-center border-2 transition ${
+          selectedColorForDomain === c.id ? 'border-zinc-900 scale-110' : 'border-transparent'
+        }`;
+        btn.style.backgroundColor = c.dot;
+        btn.title = c.label;
+        btn.onclick = () => {
+          selectedColorForDomain = c.id;
+          renderColorPalettePicker();
+        };
+        picker.appendChild(btn);
+      });
+    }
+
+    function renderDomainsManageList() {
+      const list = document.getElementById('domainsManageList');
+      list.innerHTML = '';
+      state.domains.forEach(dom => {
+        const tokens = getColorTokens(dom.color);
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between p-2.5 rounded-xl border border-zinc-200/80 bg-white';
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="w-8 h-8 rounded-xl flex items-center justify-center text-base" style="background:${tokens.bg}">${dom.emoji}</span>
+            <div>
+              <div class="text-xs font-bold text-zinc-900">${escapeHTML(dom.name)}</div>
+              <div class="text-[10px] font-medium" style="color:${tokens.text}">${tokens.label}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="editDomain('${dom.id}')" class="px-2.5 py-1 rounded-lg text-xs font-medium text-zinc-600 hover:bg-zinc-100">Modifier</button>
+            ${state.domains.length > 1 ? `
+              <button type="button" onclick="deleteDomain('${dom.id}')" class="px-2 py-1 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50">✕</button>
+            ` : ''}
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function editDomain(id) {
+      const dom = state.domains.find(d => d.id === id);
+      if (!dom) return;
+      document.getElementById('domainFormHeader').textContent = 'Modifier le domaine';
+      document.getElementById('editDomainId').value = dom.id;
+      document.getElementById('domainEmoji').value = dom.emoji;
+      document.getElementById('domainName').value = dom.name;
+      selectedColorForDomain = dom.color;
+      renderColorPalettePicker();
+      document.getElementById('cancelEditDomainBtn').classList.remove('hidden');
+    }
+
+    function resetDomainForm() {
+      document.getElementById('domainFormHeader').textContent = 'Ajouter un domaine';
+      document.getElementById('editDomainId').value = '';
+      document.getElementById('domainEmoji').value = '📌';
+      document.getElementById('domainName').value = '';
+      selectedColorForDomain = 'indigo';
+      renderColorPalettePicker();
+      document.getElementById('cancelEditDomainBtn').classList.add('hidden');
+    }
+
+    function saveDomainForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('editDomainId').value;
+      const emoji = document.getElementById('domainEmoji').value.trim() || '📌';
+      const name = document.getElementById('domainName').value.trim();
+      if (!name) return;
+
+      if (id) {
+        const idx = state.domains.findIndex(d => d.id === id);
+        if (idx !== -1) {
+          state.domains[idx] = { ...state.domains[idx], emoji, name, color: selectedColorForDomain };
+        }
+        showToast('Domaine modifié');
+      } else {
+        state.domains.push({
+          id: uid('dom'),
+          emoji,
+          name,
+          color: selectedColorForDomain
+        });
+        showToast('Nouveau domaine créé');
+      }
+
+      saveState();
+      resetDomainForm();
+      renderDomainsManageList();
+      renderAll();
+    }
+
+    function deleteDomain(id) {
+      if (state.domains.length <= 1) return;
+      const fallbackId = state.domains.find(d => d.id !== id).id;
+      state.blocks.forEach(b => { if (b.domainId === id) b.domainId = fallbackId; });
+      state.tasks.forEach(t => { if (t.domainId === id) t.domainId = fallbackId; });
+      state.domains = state.domains.filter(d => d.id !== id);
+      if (activeDomainFilter === id) activeDomainFilter = null;
+      saveState();
+      renderDomainsManageList();
+      renderAll();
+      showToast('Domaine supprimé');
+    }
+
+    // =========================================================================
+    // ORGANISATION: COPY PREVIOUS WEEK & TEMPLATES
+    // =========================================================================
+    function openOrgModal() {
+      renderTemplatesList();
+      openModal('orgModal');
+    }
+
+    function getApplyMode() {
+      return document.querySelector('input[name="applyMode"]:checked')?.value || 'append';
+    }
+
+    function clearCurrentWeekBlocks() {
+      const weekDates = new Set(Array.from({ length: 7 }, (_, i) => toISODate(addDays(currentWeekStart, i))));
+      state.blocks = state.blocks.filter(b => !weekDates.has(b.date));
+    }
+
+    function copyPreviousWeek() {
+      const prevStart = addDays(currentWeekStart, -7);
+      const prevMap = new Map();
+      for (let i = 0; i < 7; i++) {
+        prevMap.set(toISODate(addDays(prevStart, i)), toISODate(addDays(currentWeekStart, i)));
+      }
+
+      const prevBlocks = state.blocks.filter(b => prevMap.has(b.date));
+      if (prevBlocks.length === 0) {
+        showToast('Aucun bloc sur la semaine précédente');
+        return;
+      }
+
+      if (getApplyMode() === 'replace') {
+        clearCurrentWeekBlocks();
+      }
+
+      prevBlocks.forEach(b => {
+        state.blocks.push({
+          ...b,
+          id: uid('blk'),
+          date: prevMap.get(b.date),
+          completed: false
+        });
+      });
+
+      saveState();
+      closeModal('orgModal');
+      renderAll();
+      showToast(`${prevBlocks.length} bloc(s) copié(s) depuis la semaine précédente`);
+    }
+
+    function saveCurrentWeekAsTemplate() {
+      const nameInput = document.getElementById('newTemplateName');
+      const name = nameInput.value.trim();
+      if (!name) {
+        nameInput.focus();
+        return;
+      }
+
+      const weekMap = new Map();
+      for (let i = 0; i < 7; i++) {
+        weekMap.set(toISODate(addDays(currentWeekStart, i)), i);
+      }
+
+      const currentBlocks = state.blocks.filter(b => weekMap.has(b.date));
+      if (currentBlocks.length === 0) {
+        showToast('La semaine actuelle est vide');
+        return;
+      }
+
+      const tplBlocks = currentBlocks.map(b => ({
+        dayOffset: weekMap.get(b.date),
+        startTime: b.startTime,
+        endTime: b.endTime,
+        title: b.title,
+        type: b.type,
+        domainId: b.domainId,
+        project: b.project || ''
+      }));
+
+      state.templates.push({
+        id: uid('tpl'),
+        name,
+        blocks: tplBlocks
+      });
+
+      nameInput.value = '';
+      saveState();
+      renderTemplatesList();
+      showToast(`Modèle « ${name} » enregistré`);
+    }
+
+    function applyTemplate(tplId) {
+      const tpl = state.templates.find(t => t.id === tplId);
+      if (!tpl) return;
+
+      if (getApplyMode() === 'replace') {
+        clearCurrentWeekBlocks();
+      }
+
+      tpl.blocks.forEach(tb => {
+        state.blocks.push({
+          id: uid('blk'),
+          date: toISODate(addDays(currentWeekStart, tb.dayOffset)),
+          startTime: tb.startTime,
+          endTime: tb.endTime,
+          title: tb.title,
+          type: tb.type,
+          domainId: tb.domainId,
+          project: tb.project || '',
+          objectiveId: '',
+          completed: false
+        });
+      });
+
+      saveState();
+      closeModal('orgModal');
+      renderAll();
+      showToast(`Modèle « ${tpl.name} » appliqué`);
+    }
+
+    function deleteTemplate(tplId) {
+      state.templates = state.templates.filter(t => t.id !== tplId);
+      saveState();
+      renderTemplatesList();
+      showToast('Modèle supprimé');
+    }
+
+    function renderTemplatesList() {
+      const container = document.getElementById('templatesList');
+      container.innerHTML = '';
+      if (state.templates.length === 0) {
+        container.innerHTML = `<p class="text-xs text-zinc-400 italic py-2">Aucune semaine type enregistrée pour le moment.</p>`;
+        return;
+      }
+
+      state.templates.forEach(tpl => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between p-3 rounded-xl border border-zinc-200 bg-white';
+        row.innerHTML = `
+          <div>
+            <div class="text-xs font-bold text-zinc-900">${escapeHTML(tpl.name)}</div>
+            <div class="text-[11px] text-zinc-500">${tpl.blocks.length} bloc(s) planifié(s)</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="applyTemplate('${tpl.id}')" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition">
+              Appliquer
+            </button>
+            <button onclick="deleteTemplate('${tpl.id}')" title="Supprimer ce modèle" class="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 text-xs">
+              ✕
+            </button>
+          </div>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    // =========================================================================
+    // SETTINGS, EXPORT / IMPORT & EXAMPLE MANAGEMENT
+    // =========================================================================
+    function openSettingsModal() {
+      document.getElementById('settingStartHour').value = state.settings.startHour;
+      document.getElementById('settingEndHour').value = state.settings.endHour;
+      updateDensityButtonsUI();
+      clearAllStep = 0;
+      document.getElementById('clearAllConfirmBtn').textContent = 'Tout effacer';
+      openModal('settingsModal');
+    }
+
+    function updateSettingsFromUI() {
+      const s = Number(document.getElementById('settingStartHour').value);
+      let e = Number(document.getElementById('settingEndHour').value);
+      if (e <= s) {
+        e = Math.min(24, s + 4);
+        document.getElementById('settingEndHour').value = e;
+      }
+      state.settings.startHour = s;
+      state.settings.endHour = e;
+      saveState();
+      renderCalendar();
+    }
+
+    function setDensity(density) {
+      state.settings.density = density;
+      saveState();
+      updateDensityButtonsUI();
+      renderCalendar();
+    }
+
+    function updateDensityButtonsUI() {
+      const isComf = state.settings.density === 'comfortable';
+      const btnComf = document.getElementById('densityComfortableBtn');
+      const btnComp = document.getElementById('densityCompactBtn');
+
+      btnComf.className = `py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+        isComf ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+      }`;
+      btnComp.className = `py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+        !isComf ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+      }`;
+    }
+
+    function exportDataJSON() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mon-planning-${toISODate(new Date())}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Sauvegarde JSON exportée');
+    }
+
+    function importDataJSON(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const imported = JSON.parse(ev.target.result);
+          if (!imported || typeof imported !== 'object') throw new Error('Format invalide');
+          state = {
+            settings: { ...state.settings, ...(imported.settings || {}) },
+            domains: Array.isArray(imported.domains) && imported.domains.length ? imported.domains : state.domains,
+            blocks: Array.isArray(imported.blocks) ? imported.blocks : [],
+            tasks: Array.isArray(imported.tasks) ? imported.tasks : [],
+            templates: Array.isArray(imported.templates) ? imported.templates : []
+          };
+          saveState();
+          closeModal('settingsModal');
+          renderAll();
+          showToast('Données importées avec succès');
+        } catch (err) {
+          showToast('Erreur : fichier JSON invalide');
+        }
+        e.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function clearExampleData() {
+      state.blocks = [];
+      state.tasks = [];
+      state.settings.showExampleBanner = false;
+      saveState();
+      renderAll();
+      showToast('Semaine d’exemple vidée');
+    }
+
+    function hideExampleBanner() {
+      state.settings.showExampleBanner = false;
+      saveState();
+      renderHeader();
+    }
+
+    function restoreExampleData() {
+      state = buildExampleData();
+      saveState();
+      closeModal('settingsModal');
+      renderAll();
+      showToast('Semaine d’exemple restaurée');
+    }
+
+    function handleClearAllData() {
+      const btn = document.getElementById('clearAllConfirmBtn');
+      if (clearAllStep === 0) {
+        clearAllStep = 1;
+        btn.textContent = 'Cliquer pour confirmer';
+        return;
+      }
+      state.blocks = [];
+      state.tasks = [];
+      state.templates = [];
+      state.domains = JSON.parse(JSON.stringify(DEFAULT_DOMAINS));
+      state.settings.showExampleBanner = false;
+      saveState();
+      closeModal('settingsModal');
+      renderAll();
+      showToast('Toutes les données ont été effacées');
+    }
+
+    // =========================================================================
+    // NAVIGATION, SIDEBAR & MODALS HELPERS
+    // =========================================================================
+    function toggleSidebar() {
+      state.settings.sidebarOpen = !state.settings.sidebarOpen;
+      saveState();
+      renderSidebar();
+    }
+
+    function selectSidebarToday() {
+      selectedSidebarDate = toISODate(new Date());
+      currentWeekStart = getMonday(new Date());
+      renderAll();
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function closeModalOnBackdrop(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    function dismissMobileNotice() {
+      document.getElementById('mobileNotice').classList.add('hidden');
+    }
+
+    function escapeHTML(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderAll() {
+      renderHeader();
+      renderCalendar();
+      renderSidebar();
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS & BOOTSTRAP
+    // =========================================================================
+    document.getElementById('prevWeekBtn').addEventListener('click', () => {
+      currentWeekStart = addDays(currentWeekStart, -7);
+      renderAll();
+    });
+
+    document.getElementById('nextWeekBtn').addEventListener('click', () => {
+      currentWeekStart = addDays(currentWeekStart, 7);
+      renderAll();
+    });
+
+    document.getElementById('todayBtn').addEventListener('click', () => {
+      currentWeekStart = getMonday(new Date());
+      selectedSidebarDate = toISODate(new Date());
+      renderAll();
+    });
+
+    // Global Keyboard Shortcuts (Escape to close modals)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['blockModal', 'taskModal', 'domainsModal', 'orgModal', 'settingsModal'].forEach(id => {
+          closeModal(id);
+        });
+      }
+    });
+
+    // Boot
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      renderAll();
+
+      // Show mobile notice on very small screens
+      if (window.innerWidth < 640) {
+        document.getElementById('mobileNotice').classList.remove('hidden');
+      }
+
+      // Update red time line every minute
+      setInterval(updateCurrentTimeIndicator, 60000);
+    });
+  </script>
+</body>
+</html>
